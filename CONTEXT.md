@@ -54,8 +54,9 @@ stopped at a **Checkpoint** and committed when the user accepts it. A run has 10
 most.
 
 **Checkpoint**:
-A stop of `feature` or `review-loop` with one change staged in the checkout of the user
-and not committed, with an explanation of it. The skill commits the change only when the
+A stop of `feature` or `review-loop` with one change staged and not committed, with an
+explanation of it. The change is in the checkout of the user, or with `--worktree`, in a
+linked worktree, and then the stop also shows the diff. The skill commits the change only when the
 user replies `go`. `--auto` turns the stops off.
 _Avoid_: pause, gate, approval step
 

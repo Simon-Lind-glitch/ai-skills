@@ -1,7 +1,8 @@
 ---
 name: feature
-description: "Build a feature with the engineering standards in context: codebase-design, tdd, clean-code, code-commenting, docs-sync, git-conventions, then review-loop. With --plan, it proposes a plan first. It stops at a checkpoint after each step, with the change staged, until the user says go; --auto runs without checkpoints. TRIGGER when the user asks to build, implement, add, or change a feature, an endpoint, a component, a command, or a behavior in code. Asks before it starts. SKIP for a question, a one-line fix, a config value, or a change that is only docs."
-argument-hint: "[--plan] [--auto] [what to build]"
+description: "Build a feature with the engineering standards in context: codebase-design, tdd, clean-code, code-commenting, docs-sync, git-conventions, then review-loop. With --plan, it proposes a plan first. It stops at a checkpoint after each step, with the change staged, until the user says go; --auto runs without checkpoints. With --worktree, it works in a git worktree and shows each diff in the conversation. TRIGGER when the user asks to build, implement, add, or change a feature, an endpoint, a component, a command, or a behavior in code. Asks before it starts. SKIP for a question, a one-line fix, a config value, or a change that is only docs."
+argument-hint: "[--plan] [--auto] [--worktree] [what to build]"
+model: claude-opus-5-6
 allowed-tools:
   - Bash(cat ${CLAUDE_PLUGIN_ROOT}/skills/*)
   - Bash(git add *)
@@ -11,6 +12,10 @@ allowed-tools:
   - Bash(git symbolic-ref *)
   - Bash(git switch *)
   - Bash(git pull *)
+  - Bash(git fetch *)
+  - Bash(git worktree add *)
+  - Bash(git worktree list *)
+  - EnterWorktree
 ---
 
 # Feature
@@ -26,17 +31,24 @@ Look at the last message that the user wrote, as text. Do not look at what the s
 - If the user already said yes to this skill in this conversation, for this task, skip this step.
 - Otherwise you called the Skill tool for this skill yourself, because the request matched its description. That is a suggestion, not a request from the user. Do not start the work. Ask the user one question, then end your turn and wait:
 
-  > This looks like feature work. Use the `feature` skill? It loads clean-code, tdd, codebase-design, and the git conventions, and runs `review-loop` at the end. It stops after each step with the change staged, so you can read it before it is committed. Reply `yes`, `yes --plan`, `yes --auto`, or `no`.
+  > This looks like feature work. Use the `feature` skill? It loads clean-code, tdd, codebase-design, and the git conventions, and runs `review-loop` at the end. It stops after each step with the change staged, so you can read it before it is committed. Reply `yes`, `yes --plan`, `yes --auto`, `yes --worktree` (work in a git worktree, with each diff shown here), or `no`.
 
   - On yes, continue with this file. Use the request of the user as `$ARGUMENTS`.
   - On no, do the task without this skill. Do not ask again for the same task.
 
 Build: **$ARGUMENTS**
 
-If the arguments include `--plan` or `--auto`, remove them from the text above: they are
+If the arguments include `--plan`, `--auto`, or `--worktree`, remove them from the text above: they are
 flags, not part of what to build. With `--plan`, start at step 0 below. Without `--plan`,
 skip step 0 and start at step 1. With `--auto`, do not stop at the checkpoints (see
-[Checkpoints](#checkpoints)). Without it, stop at each one.
+[Checkpoints](#checkpoints)). Without it, stop at each one. With `--worktree`, follow
+[Work in a worktree](#work-in-a-worktree) in place of the two sections that it names.
+
+This skill runs on Opus 5.6 by default. The `model` field above does that only for the
+turn in which the user types `/feature`. After a checkpoint, or when you loaded the skill
+yourself, the session model does the work. If the session model is not Opus 5.6, or you
+cannot tell, say this one time before step 0 or 1, then continue: "Run
+`/model claude-opus-5-6` to keep Opus 5.6 after the first stop."
 
 Six skills are inlined below. They are already in context — do not invoke them again, and
 do not go looking for them on disk. The seventh, `review-loop`, is loaded at step 7, when
@@ -62,7 +74,8 @@ The skills overlap, so their precedence matters more than their content.
    accepts the plan clearly. Silence or a question is not acceptance. If the work later
    moves away from the accepted plan, stop, tell the user what changed, and ask again.
 1. **Start a branch from the default branch, then shape the module before writing
-   anything.** First do [Start from the default branch](#start-from-the-default-branch).
+   anything.** First do [Start from the default branch](#start-from-the-default-branch), or with
+   `--worktree`, [Work in a worktree](#work-in-a-worktree).
    Then shape the module. Decide the interface, where the seam
    goes, and how much sits behind it. Use the `codebase-design` vocabulary below to say it
    out loud: module, interface, depth, seam, adapter, leverage, locality.
@@ -89,13 +102,15 @@ The skills overlap, so their precedence matters more than their content.
    `git-conventions`. Then give the MR title.
 7. **Review until nothing blocks.** Run
    `cat "${CLAUDE_PLUGIN_ROOT}/skills/review-loop/SKILL.md"` and follow it with its
-   defaults, plus `--auto` if this run has `--auto`: the Opus 5.5 reviewer that runs `code-review` at `high` on the branch, until no severe or blocking finding is left,
+   defaults, plus `--auto` and `--worktree` if this run has them: the Opus 5.6 reviewer that runs `code-review` at `high` on the branch, until no severe or blocking finding is left,
    10 rounds at most. Its fixes follow steps 3 to 6: a test before a correctness fix, the
    standards above, and a commit per round. The feature is done when the loop stops
    clean. If it stops for another reason, give its report to the user and stop there.
    Its declined findings go in the MR description, as `review-loop` says.
 
 ## Work in the checkout of the user
+
+This section applies without `--worktree`.
 
 Do all the work in the checkout of the user, so that the user can follow each change in
 their own editor and git UI. The checkout of the user is the main working tree of the
@@ -114,6 +129,8 @@ the same path two times.
 
 ## Start from the default branch
 
+This section applies without `--worktree`.
+
 Do this before you change a file, so that the branch of the feature starts from the
 latest default branch:
 
@@ -126,6 +143,57 @@ latest default branch:
    list. Otherwise, switch: `git switch <default>`.
 4. Update it: `git pull --ff-only`. If that fails, stop and tell the user why.
 5. Create the branch of the feature per `git-conventions`: `git switch -c <branch>`.
+
+## Work in a worktree
+
+Only with `--worktree`. The work happens in a linked worktree, and the checkout of the
+user does not change. The flag is the explicit request of the user for a worktree. This
+section replaces the two sections above.
+
+1. Find the default branch: `git symbolic-ref --short refs/remotes/origin/HEAD`, without
+   the `origin/` prefix. If that fails, use `main`. Then run `git fetch origin`. If the
+   fetch fails, stop and tell the user why. The start point is `origin/<default>`. If the
+   repo has no `origin`, do not fetch, and use the local default branch.
+2. If the checkout of the user has changes, tell the user which files, and that the
+   worktree does not contain them. Do not stage, stash, or move them.
+3. Choose the branch name per `git-conventions`. Then find where the session is, with
+   `git rev-parse --path-format=absolute --git-dir --git-common-dir`:
+   - **Two equal paths: the main working tree.** From the root of the repo, run
+     `git worktree add --no-track -b <branch> .claude/worktrees/<short-name> <start point>`.
+     Then call the `EnterWorktree` tool with the `path` of the new worktree. If that tool
+     is not available or fails, stop and tell the user to start `claude` in that path.
+   - **Two different paths: a linked worktree already.** Use it, and do not make a second
+     one. If the user said to continue the work on its branch, stay on that branch. If
+     not, and the worktree has no changes, run
+     `git switch --no-track -c <branch> <start point>`. If it has changes, ask the user
+     what to do with them.
+4. If `git status` in the checkout of the user would show the new folder, tell the user to
+   add `.claude/worktrees/` to `.gitignore`. Do not add it yourself.
+5. A new worktree has only the tracked files. Install the dependencies as the repo tells
+   you to. If the tests need an ignored file, such as `.env`, ask the user before you
+   copy it.
+6. Tell the user the path of the worktree and the branch.
+
+**Show the diffs.** The user does not see the worktree in their own editor, so show each
+change in the conversation. This works in the terminal and in the desktop and IDE apps:
+
+- At each checkpoint, put the output of `git diff --staged` in the message, in a fenced
+  block with the language `diff`. Tool output is not enough, because the interface can
+  fold it.
+- If the diff has more than about 300 lines, show the hunks that a reader must see. Then
+  name each file that you left out or cut. Leave out generated files and lock files in the
+  same way.
+- With `--auto`, show the diff of each commit in the same form, and continue without a
+  stop.
+- Give the user the command for the full diff, with the absolute path:
+  `git -C <worktree> diff --staged`, or `git -C <worktree> show <commit>` after a commit.
+  Also name the diff view of Claude Code: `/diff` in the terminal, or **Changes** in the
+  desktop app. It is not certain that this view follows the session into a worktree, so
+  do not give it as the only way.
+
+**At the end.** Leave the worktree and the branch in place, because the MR needs them. Give
+the user the path, and the command that removes it after the merge:
+`git worktree remove <worktree>`.
 
 ## Checkpoints
 
@@ -141,7 +209,8 @@ continue.
    `git add <path>...`. Never `git add -A` or `git add .`. A file that the user changed is
    not yours to stage.
 3. **Show the checkpoint, then end the turn.** Use this form. Write the prose in
-   ASD-STE100, per `code-commenting`. Explain the change; do not paste the diff:
+   ASD-STE100, per `code-commenting`. Explain the change. Do not paste the diff, except
+   with `--worktree`: then add it after the `Staged:` part:
 
    ```text
    ## Checkpoint <n> - <slice | clean-up | docs>: <one line>

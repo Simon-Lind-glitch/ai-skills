@@ -1,7 +1,7 @@
 ---
 name: review-loop
-description: "Run a review skill in a loop, fix what it finds, and review again, until no blocking finding is left or 10 rounds pass. The default reviewer is a fresh Opus 5.5 agent at high effort that runs code-review high on the branch. It stops at each finding with the fix staged, so the user decides on each fix; --auto runs without these stops. TRIGGER when the user asks to review and fix the branch, or to make it ready for an MR or PR. Asks before it starts. SKIP when the user asks only for a review report."
-argument-hint: "[review-skill] [--until blocking|clean] [--rounds N] [--auto] [-- review-skill args]"
+description: "Run a review skill in a loop, fix what it finds, and review again, until no blocking finding is left or 10 rounds pass. The default reviewer is a fresh Opus 5.6 agent at high effort that runs code-review high on the branch. It stops at each finding with the fix staged, so the user decides on each fix; --auto runs without these stops, and --worktree lets it run in a git worktree. TRIGGER when the user asks to review and fix the branch, or to make it ready for an MR or PR. Asks before it starts. SKIP when the user asks only for a review report."
+argument-hint: "[review-skill] [--until blocking|clean] [--rounds N] [--auto] [--worktree] [-- review-skill args]"
 allowed-tools:
   - Read
   - Bash(cat ${CLAUDE_PLUGIN_ROOT}/skills/*)
@@ -25,7 +25,7 @@ Look at the last message that the user wrote, as text. Do not look at what the s
 - If the user already said yes to this skill in this conversation, for this task, skip this step.
 - Otherwise you called the Skill tool for this skill yourself, because the request matched its description. That is a suggestion, not a request from the user. Do not start the work. Ask the user one question, then end your turn and wait:
 
-  > Run `review-loop`? It reviews the branch with a fresh Opus 5.5 agent that runs `code-review` at `high`, and fixes the blocking findings one at a time. For each one, it explains the problem, stages the fix in your checkout, and waits for you to accept or reject it. It stops when nothing blocks or after 10 rounds. Reply `yes`, `yes --until clean`, `yes --auto` (no stops), or `no`.
+  > Run `review-loop`? It reviews the branch with a fresh Opus 5.6 agent that runs `code-review` at `high`, and fixes the blocking findings one at a time. For each one, it explains the problem, stages the fix in your checkout, and waits for you to accept or reject it. It stops when nothing blocks or after 10 rounds. Reply `yes`, `yes --until clean`, `yes --auto` (no stops), or `no`.
 
   - On yes, continue with this file. Use the request of the user as `$ARGUMENTS`.
   - On no, do the task without this skill. Do not ask again for the same task.
@@ -52,6 +52,8 @@ rather than invoked it, use the defaults.
 - **`--auto`**: do not stop at the checkpoints. Fix each blocking finding and commit
   each round without the decision of the user. Without `--auto`, stop at each
   [checkpoint](#checkpoints).
+- **`--worktree`**: work in the linked worktree that the session is in, and show each
+  diff in the conversation. See [Work in a worktree](#work-in-a-worktree).
 - **`--rounds N`**: the round limit. The default is 10, and 10 is also the maximum. If N
   is more than 10, use 10 and tell the user.
 - **`--` and the text after it**: pass that text to the review skill as its arguments.
@@ -59,6 +61,8 @@ rather than invoked it, use the defaults.
   `--comment`. This skill owns the fixes, and nothing goes to the forge during a loop.
 
 ## Work in the checkout of the user
+
+This section applies without `--worktree`.
 
 Do all the work in the checkout of the user, so that the user can follow each change in
 their own editor and git UI. The checkout of the user is the main working tree of the
@@ -77,10 +81,29 @@ the same path two times.
 
 Stay on the current branch: the loop reviews it.
 
+## Work in a worktree
+
+Only with `--worktree`. This section replaces the section above.
+
+- The session must be in a linked worktree already: the `git rev-parse` command above
+  prints two different paths. If it prints the same path two times, stop and tell the
+  user. This skill does not create a worktree.
+- Stay in that worktree and on its branch. Do not change a file in the checkout of the
+  user.
+- The user does not see the worktree in their own editor. At each checkpoint, put the
+  output of `git diff --staged` in the message, in a fenced block with the language
+  `diff`. If it has more than about 300 lines, show the hunks that a reader must see, and
+  name each file that you left out or cut.
+- With `--auto`, show the diff of each commit in the same form, and continue.
+- Give the command for the full diff with the absolute path:
+  `git -C <worktree> diff --staged`, or `git -C <worktree> show <commit>` after a commit.
+- Add the absolute path of the worktree to the brief of the reviewer, and tell it to
+  review there.
+
 ## The reviewer
 
 Without a review-skill argument, each round's review is one new agent. Start it with the
-Agent tool, with `model: opus` (Opus 5.5) and `effort: high`. Start a new agent in each
+Agent tool, with `model: opus` (Opus 5.6) and `effort: high`. Start a new agent in each
 round, and give it no summary of your fixes, so that it does not anchor on the last
 round. Give it this brief, with the branch name and the review arguments filled in:
 
@@ -162,7 +185,7 @@ must understand the problem, see the fix, and decide whether they like it. Witho
 2. **Show the checkpoint, then end the turn.** Use this form. Write the prose in
    ASD-STE100, per [`code-commenting`](../code-commenting/SKILL.md). Explain the problem
    so that a person who did not read the review can follow it, and do not paste the
-   diff:
+   diff, except with `--worktree`: then add it after the `Staged:` part:
 
    ```text
    ## Round <R>, finding <i> of <n> - <score or severity> - <category>
@@ -223,7 +246,7 @@ The loop stops at the first of these:
 Always show this report when the loop stops:
 
 ```text
-## review-loop - <code-review high on Opus 5.5 | review-skill>, until <blocking|clean>, <R> of <N> rounds
+## review-loop - <code-review high on Opus 5.6 | review-skill>, until <blocking|clean>, <R> of <N> rounds
 
 Stopped: <clean | limit | no convergence | broken | stopped>
 
